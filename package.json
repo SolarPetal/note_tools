@@ -1,0 +1,69 @@
+{
+  "name": "note-tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "EPUB 边读边划重点、写批注，导出为带重点索引的新 EPUB",
+  "author": "SolarPetal",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "probe": "node scripts/probe.mjs",
+    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "check": "npm run typecheck && npm test && npm run build",
+    "package": "npm run build && electron-builder --win --x64",
+    "package:dir": "npm run build && electron-builder --dir --win --x64 && node scripts/verify-package.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.115.0",
+    "@xmldom/xmldom": "^0.9.6",
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "@electron/asar": "4.2.1",
+    "@types/node": "^22.10.0",
+    "electron": "^43.2.0",
+    "electron-builder": "26.15.3",
+    "esbuild": "^0.28.1",
+    "typescript": "^5.7.0",
+    "vitest": "4.1.10"
+  },
+  "main": "dist/main.js",
+  "build": {
+    "appId": "com.notetools.app",
+    "productName": "Note Tools",
+    "artifactName": "${name}-${version}-${arch}.${ext}",
+    "asar": true,
+    "forceCodeSigning": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/**/*.map",
+      "package.json"
+    ],
+    "win": {
+      "executableName": "Note Tools",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

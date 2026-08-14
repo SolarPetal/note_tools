@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src nt://local/app/; style-src nt://local/app/; img-src nt://local/app/ data:; frame-src nt://local/book/; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>note-tools</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="brand">note-tools</h1>
+    <button id="btnShelf" class="ghost hidden">← 书架</button>
+    <div class="book-title" id="bookTitle">我的书架</div>
+    <div class="spacer"></div>
+    <span class="hint" id="status" aria-live="polite"></span>
+    <button id="btnExport" disabled>导出 EPUB…</button>
+    <button id="btnExcerpt" disabled>导出摘录本…</button>
+    <button id="btnSettings" class="ghost">AI 设置</button>
+    <button id="btnOpen" class="primary">打开 EPUB…</button>
+  </header>
+
+  <!-- 书架页：启动时落在这里 -->
+  <main class="shelf" id="shelfView">
+    <div class="search-bar">
+      <label class="sr-only" for="searchInput">搜索我的重点</label>
+      <input id="searchInput" type="search" placeholder="🔍 搜索我的重点与批注…（不搜正文）" autocomplete="off" />
+      <!-- 色点由 JS 从 HL_COLORS 生成，与浮动条那排共用同一个构造函数 -->
+      <span class="swatches" id="searchSwatches" role="group" aria-label="按颜色筛选"></span>
+      <button id="btnSearchClear" class="ghost hidden">清除</button>
+    </div>
+    <p class="search-summary hidden" id="searchSummary" aria-live="polite"></p>
+    <ul class="shelf-grid" id="shelfGrid"></ul>
+    <ul class="search-results hidden" id="searchResults"></ul>
+    <div class="empty hidden" id="shelfEmpty">
+      <p>书架还是空的。</p>
+      <p class="sub">点右上角「打开 EPUB…」导入第一本书。<br />标注会直接写进书里，换书、重开都不会丢。</p>
+    </div>
+  </main>
+
+  <main class="layout hidden" id="readerView">
+    <aside class="pane pane-toc" aria-label="目录">
+      <h2 class="pane-head">目录</h2>
+      <ul class="toc" id="tocList"></ul>
+    </aside>
+
+    <section class="pane pane-reader">
+      <div class="reader-head">
+        <button id="btnPrev" class="ghost" disabled>← 上一节</button>
+        <span class="chapter-label" id="chapterLabel"></span>
+        <button id="btnNext" class="ghost" disabled>下一节 →</button>
+      </div>
+      <div class="reader-body">
+        <iframe id="viewer" title="正文" sandbox="allow-same-origin allow-popups" referrerpolicy="no-referrer"></iframe>
+        <div class="empty" id="emptyHint">
+          <p>打开一本 EPUB 开始阅读。</p>
+          <p class="sub">选中正文会浮出「标记重点」按钮。<br />标注直接写进书里，下次打开原样还在。</p>
+        </div>
+        <!-- 一组浮动按钮。位置由 JS 逐属性写 style.left/top（app 页 CSP 无 'unsafe-inline'） -->
+        <div id="markBar" class="mark-bar hidden">
+          <button id="markBtn" class="mark-btn" type="button">✒ 标记重点</button>
+          <!-- 色点由 JS 从 HL_COLORS 生成：加一种颜色只改一处，不靠记性同步四份 HTML -->
+          <span class="swatches" id="markSwatches" role="group" aria-label="按颜色标记重点"></span>
+          <button id="askBtn" class="mark-btn ghost-mark" type="button">✨ 问 AI</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="pane pane-notes" aria-label="我的重点">
+      <h2 class="pane-head">
+        我的重点 <span class="count" id="noteCount">0</span>
+      </h2>
+      <!-- AI 问答区。回答一律按纯文本渲染，不解析成 DOM -->
+      <section class="ai-panel hidden" id="aiPanel" aria-label="AI 回答">
+        <blockquote class="ai-quote" id="aiQuote"></blockquote>
+        <div class="ai-answer" id="aiAnswer" aria-live="polite" aria-busy="false"></div>
+        <div class="ai-ask-row">
+          <label class="sr-only" for="aiQuestion">追问</label>
+          <input id="aiQuestion" type="text" placeholder="追问点什么…（回车发送）" />
+        </div>
+        <div class="ai-actions">
+          <button id="btnAiAccept" class="primary" disabled>采纳为批注</button>
+          <button id="btnAiClose" class="ghost">关闭</button>
+        </div>
+      </section>
+      <ul class="notes" id="noteList"></ul>
+    </aside>
+  </main>
+
+  <!-- 批注框用原生 <dialog>：showModal() 免费提供焦点陷阱、全局 Esc、
+       背景 inert 与关闭后焦点归还，这四样手写都容易漏。 -->
+  <dialog class="dialog" id="noteOverlay" aria-labelledby="dialogHead">
+    <h2 class="dialog-head" id="dialogHead">写点什么</h2>
+    <blockquote class="quote" id="quotePreview"></blockquote>
+    <div class="swatch-row">
+      <span class="field-label" id="noteColorLabel">颜色</span>
+      <span class="swatches" id="noteSwatches" role="group" aria-labelledby="noteColorLabel"></span>
+    </div>
+    <label class="sr-only" for="noteInput">批注内容</label>
+    <textarea id="noteInput" rows="5" placeholder="留空就只划重点，不写批注…（Ctrl+Enter 保存）"></textarea>
+    <div class="dialog-actions">
+      <button id="btnCancel" class="ghost">取消</button>
+      <button id="btnSave" class="primary">保存</button>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="settingsOverlay" aria-labelledby="settingsHead">
+    <h2 class="dialog-head" id="settingsHead">AI 设置</h2>
+    <p class="ai-warn hidden" id="aiKeyWarn"></p>
+
+    <label class="field-label" for="aiProtocol">协议</label>
+    <select id="aiProtocol">
+      <option value="anthropic">Anthropic</option>
+      <option value="openai">OpenAI 兼容</option>
+    </select>
+
+    <label class="field-label" for="aiBaseUrl">Base URL（必填）</label>
+    <input id="aiBaseUrl" type="url" placeholder="https://api.anthropic.com" />
+    <p class="field-hint" id="aiBaseUrlHint"></p>
+
+    <!-- 只在 Anthropic 协议下显示：OpenAI 兼容那条路径写死就是 Bearer，没得选 -->
+    <div id="aiAuthRow">
+      <label class="field-label" for="aiAuthStyle">认证方式</label>
+      <select id="aiAuthStyle">
+        <option value="x-api-key">X-Api-Key（Anthropic 官方）</option>
+        <option value="bearer">Authorization: Bearer（多数中转站）</option>
+      </select>
+      <p class="field-hint" id="aiAuthHint"></p>
+    </div>
+
+    <label class="field-label" for="aiApiKey">API Key</label>
+    <input id="aiApiKey" type="password" placeholder="留空表示不改动已保存的密钥" autocomplete="off" />
+
+    <label class="field-label" for="aiModel">模型（必填）</label>
+    <input id="aiModel" type="text" placeholder="claude-opus-4-8" />
+    <p class="field-hint" id="aiModelHint"></p>
+
+    <p class="field-hint" id="aiSettingsHint"></p>
+
+    <div class="dialog-actions">
+      <button id="btnAiClear" class="ghost">清除配置</button>
+      <span class="spacer"></span>
+      <button id="btnSettingsCancel" class="ghost">取消</button>
+      <button id="btnSettingsSave" class="primary">保存</button>
+    </div>
+  </dialog>
+
+  <!-- 唯一的错误通道。没有 aria-live 的话屏幕阅读器用户收不到任何报错 -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+# 仓库内一律存 LF，检出时由各平台自便。
+#
+# 不钉死的话，Windows 上 `core.autocrlf` 会把 CRLF 写进历史，之后任何人在
+# Linux/macOS 上改一行，diff 都会显示**整个文件全变了**——review 直接失效。
+* text=auto eol=lf
+
+# 二进制：绝不做换行转换，也不参与文本 diff
+*.epub binary
+*.ico  binary
+*.png  binary
+*.jpg  binary
+*.icns binary
+
+# lock 文件不必出现在 review diff 里（仍然照常纳入版本控制）
+package-lock.json linguist-generated=true

@@ -1,0 +1,645 @@
+/* 纸感配色：长时间阅读不刺眼。高亮用马克笔黄，批注符用琥珀色 */
+:root {
+  --bg: #faf8f4;
+  --paper: #fffdf9;
+  --ink: #2b2a27;
+  --ink-soft: #6b6862;
+  --line: #e3ddd2;
+  /* 品牌琥珀拆三档，因为一个色扛不住两种用途：
+       --accent      交互与文字。白字压在上面 5.11:1、纸上作文字 5.03:1，都过 AA 4.5:1
+       --accent-deco 纯装饰边框。非文字只要 3:1，纸上 3.20:1，保住原来的暖金观感
+       --accent-hover primary 按钮 hover 底，白字 6.29:1
+     原来只有一个 #b8860b：作文字 3.20:1、白字压上去 3.25:1，两头都不达标。 */
+  --accent: #8f6709;
+  --accent-deco: #b8860b;
+  --accent-hover: #7d5a08;
+  --accent-soft: #ffe58f;
+  --danger: #b4453a;
+  /* 侧栏随窗口加宽：大屏上 260px 会让章节标题频繁被截断。
+     下限保住默认窗口的观感，上限防止侧栏在超宽屏上喧宾夺主。 */
+  --pane: clamp(260px, 15vw, 380px);
+}
+
+* { box-sizing: border-box; }
+
+/* 通用隐藏工具类。
+   以前只有 .empty.hidden / .shelf.hidden 这种带作用域的规则，于是
+   <button class="ghost hidden"> 一条都命中不了——「← 书架」按钮在书架页也一直亮着。
+   用 !important 是因为要压过 .shelf-card 之类自带的 display 声明。 */
+.hidden { display: none !important; }
+
+/* 尊重系统的「减少动态效果」。从前一处都没有——按钮/卡片的过渡与平滑滚动
+   对前庭敏感的人是真实困扰，而这是操作系统级的明确表态，必须听。 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 把 <button> 剥成普通容器。
+   书架卡片、目录条目、重点条目原本是带 click 的 <li>/<div>/<span>——Tab 完全跳过。
+   换成真按钮才能拿到 Tab / Enter / Space / 焦点环 / a11y 角色，
+   但按钮自带边框背景对齐，这里全部 unset 掉，只保留可点与块级布局。 */
+.as-control {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  cursor: pointer;
+}
+.as-control:disabled { cursor: default; }
+
+/* 全局焦点环。从前全应用只有 #noteInput 一条 :focus 样式，其余控件在键盘下
+   完全看不出焦点在哪。用 :focus-visible 而非 :focus，鼠标点击不会留下焦点框。
+   ⚠ 必须写在 .as-control 之后：`all: unset` 会把 outline 重置成初始值，
+   同特异性下后写的赢，顺序颠倒了焦点环就没了。 */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.6 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  border-radius: 6px;
+  padding: 6px 14px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  transition: background .15s, border-color .15s;
+}
+button:hover:not(:disabled) { border-color: var(--accent-deco); }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { background: var(--accent-hover); }
+button.ghost { background: transparent; }
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 52px;
+  padding: 0 16px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.brand { font-size: 14px; font-weight: 700; letter-spacing: .5px; color: var(--accent); margin: 0; }
+.book-title {
+  font-weight: 600;
+  max-width: 46vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spacer { flex: 1; }
+.hint { color: var(--ink-soft); font-size: 12px; }
+
+/* ---------- 三栏 ---------- */
+.layout {
+  display: grid;
+  grid-template-columns: var(--pane) 1fr var(--pane);
+  height: calc(100% - 52px);
+}
+.pane { overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.pane-toc { border-right: 1px solid var(--line); }
+.pane-notes { border-left: 1px solid var(--line); }
+.pane-head {
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+}
+.count {
+  background: var(--accent-soft);
+  color: #7a5c00;
+  border-radius: 10px;
+  padding: 0 8px;
+  font-weight: 700;
+}
+
+/* ---------- 目录 ---------- */
+.toc, .notes { list-style: none; margin: 0; padding: 6px 0; overflow-y: auto; flex: 1; }
+/* 条目样式挂在按钮上，li 只当容器 */
+.toc-item {
+  padding: 6px 14px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  border-left: 3px solid transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toc-item:hover { background: #f2ede3; color: var(--ink); }
+.toc-item.active {
+  background: #f5eeda;
+  border-left-color: var(--accent-deco);
+  color: var(--ink);
+  font-weight: 600;
+}
+.toc-item .mark { color: var(--accent); margin-left: 4px; }
+
+/* ---------- 阅读区 ---------- */
+.pane-reader { background: var(--paper); }
+.reader-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.chapter-label {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reader-body { position: relative; flex: 1; min-height: 0; }
+#viewer { width: 100%; height: 100%; border: 0; background: var(--paper); }
+.empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--ink-soft);
+  background: var(--paper);
+  text-align: center;
+}
+.empty .sub { font-size: 13px; }  /* 去掉 opacity:.8——混合后只剩 ~3.6:1 */
+.empty.hidden { display: none; }
+
+/* ---------- 书架 ---------- */
+.shelf {
+  height: calc(100% - 52px);
+  overflow-y: auto;
+  padding: 28px 32px 60px;
+  position: relative;
+}
+.shelf.hidden, .layout.hidden { display: none; }
+.shelf-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  /* 卡片自适应：窄窗口一列，宽屏自动排满，不留巨大空白 */
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+.shelf-card {
+  position: relative;             /* 删除按钮绝对定位的参照 */
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  padding: 16px 18px;
+  transition: border-color .15s, transform .1s;
+}
+/* 删除按钮。HTML 不允许 button 套 button，所以它与卡片主体并列、绝对定位，
+   与右栏 .notes .del 同一套做法。 */
+.shelf-del {
+  all: unset;
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+/* 卡片底色本身就是 --paper，hover 得用另一档才看得出来（与右栏条目 hover 同色） */
+.shelf-del:hover { color: var(--danger); background: #f2ede3; }
+/* 给标题让出删除按钮的位置，免得长书名被盖住 */
+.shelf-title { padding-right: 26px; }
+.shelf-card:has(.card-main:hover) { border-color: var(--accent-deco); transform: translateY(-1px); }
+.shelf-card.broken { opacity: .6; border-style: dashed; }
+.shelf-card.broken:has(.card-main:hover) { border-color: var(--danger); transform: none; }
+/* 卡片主体是真按钮：all:unset 后要把布局补回来 */
+.card-main {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  cursor: pointer;
+}
+.card-main:disabled { cursor: default; }
+.shelf-title {
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.5;
+  margin-bottom: 4px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.shelf-creator { color: var(--ink-soft); font-size: 12px; margin-bottom: 12px; }
+.shelf-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+/* 填充 vs 轨道需 3:1：装饰色只有 2.41:1，这里必须用加深版（3.78:1） */
+.shelf-bar > i { display: block; height: 100%; background: var(--accent); }
+.shelf-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.shelf-meta .strong { color: var(--ink); font-weight: 600; }
+.shelf-badge {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+button.shelf-badge { font: inherit; font-size: 11px; background: transparent; }
+.shelf-badge.warn { border-color: var(--accent); color: var(--accent); cursor: pointer; }
+.shelf-badge.warn.static { cursor: default; }  /* 「打不开」只是提示，不是控件 */
+.shelf-versions > li { padding: 0; position: relative; }
+.shelf-versions .as-control { padding: 8px 22px 0 0; font-size: 12px; color: var(--ink-soft); }
+.shelf-versions .as-control:hover { color: var(--accent); }
+/* 版本行的删除按钮。比卡片那个小一号——它删的是同一本书的另一个版本 */
+.version-del {
+  all: unset;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-soft);
+  font-size: 11px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.version-del:hover { color: var(--danger); background: #f2ede3; }
+.shelf-versions { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px dashed var(--line); }
+.shelf-versions.hidden { display: none; }
+
+
+/* ---------- 选区浮动按钮 ---------- */
+/* 挂在父文档（.reader-body 是 position: relative），**绝不注入书页 DOM**——
+   任何进了书页的东西都可能被写进书里。位置由 JS 逐属性写 style.left/top：
+   app 页 CSP 的 style-src 没有 'unsafe-inline'，setAttribute("style") 会被拦，
+   而逐属性的 CSSOM 写入不受该指令管辖。 */
+.mark-btn {
+  position: absolute;
+  z-index: 40;                    /* 低于 .toast(60)；弹窗走 top layer，不参与 z-index 比较 */
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(20, 18, 14, .28);
+}
+.mark-btn:hover { background: var(--accent-hover); }
+/* 「问 AI」是次要动作，做成描边款，跟主按钮拉开层级 */
+.mark-btn.ghost-mark { background: var(--paper); color: var(--accent); }
+.mark-btn.ghost-mark:hover { background: #f5eeda; }
+
+/* 一组浮动按钮。定位挂在容器上，按钮本身只管样式 */
+.mark-bar {
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  gap: 6px;
+}
+.mark-bar .mark-btn { position: static; }
+
+/* ---------- 色点 ---------- */
+/* 底色与边框由 JS 从配色表逐属性写（app 页 CSP 没有 'unsafe-inline'，
+   写不了 style 属性；CSSOM 逐属性赋值不受管辖，与浮动按钮定位同一套做法）。
+   这里只定形状、尺寸与状态。 */
+.swatches { display: inline-flex; gap: 4px; align-items: center; }
+
+.swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;   /* 具体色由 JS 写 borderColor */
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(20, 18, 14, .28);
+}
+.swatch:hover { transform: scale(1.15); }
+
+/* 选中态：内圈留白 + 外圈描边，做成「戒指」。
+   ⚠ 不能只靠颜色变深来表示选中——那对色觉障碍用户等于没有反馈。
+   这里用**形状**变化，颜色只是辅助。 */
+.swatch.is-on {
+  box-shadow: 0 0 0 2px var(--paper) inset, 0 0 0 2px var(--ink);
+}
+
+/* 浮动按钮里的色点不需要投影叠加，容器已经有了 */
+.mark-bar .swatches { padding: 0 2px; }
+
+/* 弹窗里的「颜色」一行 */
+.swatch-row { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; }
+.swatch-row .field-label { margin: 0; }
+
+/* 右栏每条重点左侧的色条。纯装饰——颜色已经写进按钮的 aria-label 了 */
+.note-color {
+  position: absolute;
+  left: 4px;
+  top: 12px;
+  width: 4px;
+  height: 14px;
+  border: 1px solid transparent;   /* 具体色由 JS 写 */
+  border-radius: 2px;
+}
+
+/* ---------- AI 问答区 ---------- */
+.ai-panel {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 14px;
+  background: #fdfbf6;
+  max-height: 55%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ai-quote {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent-soft);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.6;
+  max-height: 60px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+/* 回答一律纯文本渲染：pre-wrap 保留换行，但不解析任何标记 */
+.ai-answer {
+  font-size: 13px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 2em;
+}
+.ai-answer:empty::before { content: "正在思考…"; color: var(--ink-soft); }
+.ai-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.ai-ask-row input {
+  width: 100%;
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+.ai-warn {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* ---------- 设置表单 ---------- */
+.field-label { display: block; margin: 12px 0 4px; font-size: 12px; font-weight: 600; }
+#settingsOverlay input,
+#settingsOverlay select {
+  width: 100%;
+  font: inherit;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+.field-hint { margin: 12px 0 0; font-size: 12px; color: var(--ink-soft); line-height: 1.6; min-height: 1.6em; }
+.dialog-actions .spacer { flex: 1; }
+
+/* ---------- 重点列表 ---------- */
+.notes li {
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  position: relative;
+}
+.notes li:has(.note-item:hover) { background: #f2ede3; }
+.note-item { padding: 10px 14px; }
+/* 空状态：使用频率最高的一个，从前缺失 */
+.notes-empty {
+  padding: 16px 14px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.7;
+  border-bottom: none;
+}
+.notes .q {
+  border-left: 3px solid var(--accent-soft);
+  padding-left: 8px;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.notes .n { margin-top: 6px; color: var(--accent); font-size: 12px; }
+.notes .c { margin-top: 6px; color: var(--ink-soft); font-size: 11px; }
+/* 删除按钮浮在条目右上角。命中区从 16x16 放大到 28x28——
+   它紧邻覆盖整条的跳转按钮，太小会误点成跳章 */
+.notes .del {
+  all: unset;
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.notes .del:hover { color: var(--danger); background: var(--paper); }
+/* 给引文让出删除按钮的位置，免得被盖住 */
+.note-item .q { padding-right: 24px; }
+
+/* ---------- 全局检索 ---------- */
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.search-bar input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.search-bar input[type="search"]::placeholder { color: var(--ink-soft); }
+
+.search-summary {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.search-results { list-style: none; margin: 0; padding: 0; }
+.search-item {
+  position: relative;              /* 色条绝对定位的参照 */
+  border-bottom: 1px solid var(--line);
+}
+.search-item:has(.search-hit:hover) { background: #f2ede3; }
+.search-hit { padding: 12px 14px 12px 18px; }
+
+.search-source {
+  font-size: 12px;
+  color: var(--ink-soft);
+  margin-bottom: 4px;
+}
+.search-quote {
+  font-size: 13px;
+  line-height: 1.6;
+  /* 引文可能很长。夹成三行既保住可读性，也不必去算「命中在第几个字」 */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.search-note {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* 命中底纹。用品牌琥珀的浅档，跟正文高亮呼应但不抢戏 */
+.search-quote mark, .search-note mark {
+  background: var(--accent-soft);
+  color: inherit;
+  border-radius: 2px;
+}
+
+/* ---------- 批注弹窗（原生 <dialog>） ---------- */
+/* 用 showModal() 而不是自己搭浮层：焦点陷阱、Esc 关闭、背景 inert、
+   关闭后焦点归还，这四样平台全部免费提供，手写四遍每遍都容易漏一处。
+   代价只是要把 <dialog> 的 UA 默认边框/内边距重置掉。 */
+dialog.dialog {
+  width: 520px;
+  max-width: 90vw;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 18px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .25);
+}
+/* 遮罩用与原来同一组 rgba，观感不变 */
+dialog.dialog::backdrop { background: rgba(20, 18, 14, .35); }
+.dialog-head { font-weight: 700; font-size: 14px; margin: 0 0 10px; }
+
+/* 只给屏幕阅读器的文本。textarea 从前只有 placeholder，没有可访问名 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.quote {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent-soft);
+  background: #fdf9ee;
+  color: var(--ink-soft);
+  font-size: 13px;
+  max-height: 120px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+#noteInput {
+  width: 100%;
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  resize: vertical;
+  background: #fff;
+  color: var(--ink);
+}
+/* 焦点环从前用 --accent-soft，对比度仅 1.23:1——等于没有焦点环 */
+#noteInput:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+
+/* ---------- toast ---------- */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: #fff;
+  padding: 10px 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  z-index: 60;
+  max-width: 70vw;
+  white-space: pre-wrap;
+}
+.toast.hidden { display: none; }
+.toast.error { background: var(--danger); }
